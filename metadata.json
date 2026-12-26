@@ -1,0 +1,6 @@
+{
+  "name": "Cyber Patrol Command Centre",
+  "description": "Agentic AI for Cyber Patrolling & Digital Intelligence platform featuring a Command Centre dashboard, seven operational modules, rotating visual pattern challenge, English/Tamil localization, dark/light themes, and Gemini-powered investigation assistance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

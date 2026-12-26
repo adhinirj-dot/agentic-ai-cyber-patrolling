@@ -1,0 +1,392 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated platform user profile, role assignment, and UI preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "senior_officer", "patrolling_officer", "analyst", "reviewer"]
+        },
+        "department": { "type": "string", "maxLength": 120 },
+        "theme": { "type": "string", "enum": ["light", "dark"] },
+        "language": { "type": "string", "enum": ["en", "ta"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "theme", "language", "createdAt", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Privileged administrator marker document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "InvestigationCase": {
+      "title": "InvestigationCase",
+      "description": "Primary cybercrime investigation case record.",
+      "type": "object",
+      "properties": {
+        "caseCode": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 240 },
+        "category": { "type": "string", "maxLength": 100 },
+        "district": { "type": "string", "maxLength": 80 },
+        "riskLevel": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "riskScore": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "open",
+            "pending_verification",
+            "under_review",
+            "verified",
+            "rejected",
+            "further_examination",
+            "benign",
+            "closed"
+          ]
+        },
+        "description": { "type": "string", "maxLength": 4000 },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "isSampleData": { "type": "boolean" },
+        "indicatorCount": { "type": "number" },
+        "evidenceCount": { "type": "number" },
+        "detectionDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "caseCode",
+        "title",
+        "category",
+        "district",
+        "riskLevel",
+        "riskScore",
+        "status",
+        "description",
+        "createdByUid",
+        "isSampleData",
+        "indicatorCount",
+        "evidenceCount",
+        "detectionDate",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Complaint": {
+      "title": "Complaint",
+      "description": "Uploaded NCRP complaint entry.",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "maxLength": 128 },
+        "acknowledgementNo": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 100 },
+        "district": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 8000 },
+        "additionalInfo": { "type": "string", "maxLength": 4000 },
+        "suspectDetails": { "type": "string", "maxLength": 2000 },
+        "amountLost": { "type": "number" },
+        "complaintDate": { "type": "string", "maxLength": 40 },
+        "sourceFile": { "type": "string", "maxLength": 200 },
+        "isSampleData": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caseId", "acknowledgementNo", "category", "district", "description", "isSampleData", "createdByUid", "createdAt"]
+    },
+    "Indicator": {
+      "title": "Indicator",
+      "description": "Extracted indicator of compromise or fraud artifact.",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "maxLength": 128 },
+        "complaintId": { "type": "string", "maxLength": 128 },
+        "type": {
+          "type": "string",
+          "enum": ["url", "domain", "ip", "phone", "email", "upi", "payment_link", "whatsapp", "telegram", "social"]
+        },
+        "value": { "type": "string", "maxLength": 1000 },
+        "normalizedValue": { "type": "string", "maxLength": 1000 },
+        "riskScore": { "type": "number" },
+        "riskLevel": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "occurrences": { "type": "number" },
+        "sourceField": { "type": "string", "maxLength": 80 },
+        "isSampleData": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caseId", "type", "value", "normalizedValue", "riskScore", "riskLevel", "occurrences", "sourceField", "isSampleData", "createdByUid", "createdAt"]
+    },
+    "RiskAssessment": {
+      "title": "RiskAssessment",
+      "description": "Explainable risk assessment linked to a case or indicator.",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "maxLength": 128 },
+        "indicatorValue": { "type": "string", "maxLength": 500 },
+        "riskScore": { "type": "number" },
+        "riskLevel": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "confidence": { "type": "number" },
+        "redFlags": { "type": "array" },
+        "evidenceRefs": { "type": "array" },
+        "explanation": { "type": "string", "maxLength": 4000 },
+        "aiAssisted": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caseId", "riskScore", "riskLevel", "confidence", "redFlags", "explanation", "aiAssisted", "createdByUid", "createdAt"]
+    },
+    "DomainAnalysis": {
+      "title": "DomainAnalysis",
+      "description": "Passive domain intelligence snapshot.",
+      "type": "object",
+      "properties": {
+        "domain": { "type": "string", "maxLength": 255 },
+        "caseId": { "type": "string", "maxLength": 128 },
+        "resolvedIps": { "type": "array" },
+        "nameservers": { "type": "array" },
+        "mxRecords": { "type": "array" },
+        "txtRecords": { "type": "array" },
+        "sslIssuer": { "type": "string", "maxLength": 300 },
+        "sslValidFrom": { "type": "string", "maxLength": 80 },
+        "sslValidTo": { "type": "string", "maxLength": 80 },
+        "sslAuthorized": { "type": "boolean" },
+        "httpStatus": { "type": "number" },
+        "redirectUrl": { "type": "string", "maxLength": 1000 },
+        "similarityTarget": { "type": "string", "maxLength": 120 },
+        "similarityScore": { "type": "number" },
+        "suspiciousFlags": { "type": "array" },
+        "riskScore": { "type": "number" },
+        "riskLevel": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["domain", "resolvedIps", "nameservers", "suspiciousFlags", "riskScore", "riskLevel", "createdByUid", "createdAt"]
+    },
+    "PaymentAnalysis": {
+      "title": "PaymentAnalysis",
+      "description": "Classified payment indicator and risk evaluation.",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "maxLength": 128 },
+        "indicatorValue": { "type": "string", "maxLength": 500 },
+        "paymentType": {
+          "type": "string",
+          "enum": [
+            "UPI",
+            "UPI QR",
+            "Bank Transfer",
+            "IMPS",
+            "NEFT",
+            "RTGS",
+            "Card",
+            "Payment Gateway",
+            "Digital Wallet",
+            "Cryptocurrency",
+            "Gift Card",
+            "Payment Link"
+          ]
+        },
+        "provider": { "type": "string", "maxLength": 120 },
+        "riskScore": { "type": "number" },
+        "riskLevel": { "type": "string", "enum": ["low", "medium", "high", "critical"] },
+        "redFlags": { "type": "array" },
+        "explanation": { "type": "string", "maxLength": 2000 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["indicatorValue", "paymentType", "riskScore", "riskLevel", "redFlags", "explanation", "createdByUid", "createdAt"]
+    },
+    "EvidenceItem": {
+      "title": "EvidenceItem",
+      "description": "Evidence integrity metadata and SHA-256 verification record.",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 260 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "fileSizeBytes": { "type": "number" },
+        "sha256Hash": { "type": "string", "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "originalUrl": { "type": "string", "maxLength": 1000 },
+        "finalUrl": { "type": "string", "maxLength": 1000 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "pending", "mismatch"] },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "uploadedByUid": { "type": "string", "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caseId", "fileName", "mimeType", "fileSizeBytes", "sha256Hash", "verificationStatus", "uploadedByUid", "uploadedByName", "createdAt"]
+    },
+    "VerificationDecision": {
+      "title": "VerificationDecision",
+      "description": "Human-in-the-loop review and classification verification decision.",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "maxLength": 128 },
+        "decision": {
+          "type": "string",
+          "enum": ["accepted", "rejected", "modified", "further_examination", "benign"]
+        },
+        "previousClassification": { "type": "string", "maxLength": 100 },
+        "newClassification": { "type": "string", "maxLength": 100 },
+        "remarks": { "type": "string", "maxLength": 3000 },
+        "confirmedRedFlags": { "type": "array" },
+        "reviewerUid": { "type": "string", "maxLength": 128 },
+        "reviewerName": { "type": "string", "maxLength": 120 },
+        "reviewerRole": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caseId", "decision", "remarks", "confirmedRedFlags", "reviewerUid", "reviewerName", "reviewerRole", "createdAt"]
+    },
+    "DraftNotice": {
+      "title": "DraftNotice",
+      "description": "Editable legal/operational draft notice.",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "maxLength": 128 },
+        "recipientType": { "type": "string", "enum": ["bank", "psp", "registrar", "telecom"] },
+        "recipientName": { "type": "string", "maxLength": 200 },
+        "legalReference": { "type": "string", "maxLength": 200 },
+        "subject": { "type": "string", "maxLength": 300 },
+        "body": { "type": "string", "maxLength": 16000 },
+        "verifiedIndicators": { "type": "array" },
+        "status": { "type": "string", "enum": ["draft", "approved"] },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 120 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caseId", "recipientType", "recipientName", "legalReference", "subject", "body", "verifiedIndicators", "status", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "MonitoringTarget": {
+      "title": "MonitoringTarget",
+      "description": "Domain configured for periodic passive monitoring checks.",
+      "type": "object",
+      "properties": {
+        "domain": { "type": "string", "maxLength": 255 },
+        "caseId": { "type": "string", "maxLength": 128 },
+        "intervalMinutes": { "type": "number" },
+        "lastStatus": { "type": "string", "maxLength": 80 },
+        "lastDnsSummary": { "type": "string", "maxLength": 500 },
+        "lastSslExpiry": { "type": "string", "maxLength": 80 },
+        "lastHttpStatus": { "type": "number" },
+        "alertSeverity": { "type": "string", "enum": ["none", "low", "medium", "high", "critical"] },
+        "alertMessage": { "type": "string", "maxLength": 500 },
+        "active": { "type": "boolean" },
+        "lastCheckedAt": { "type": "string", "maxLength": 60 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["domain", "intervalMinutes", "lastStatus", "alertSeverity", "active", "createdByUid", "updatedAt"]
+    },
+    "ReportRecord": {
+      "title": "ReportRecord",
+      "description": "Generated investigation report metadata.",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 240 },
+        "format": { "type": "string", "enum": ["pdf", "docx"] },
+        "summary": { "type": "string", "maxLength": 4000 },
+        "generatedByUid": { "type": "string", "maxLength": 128 },
+        "generatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caseId", "title", "format", "generatedByUid", "generatedByName", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Platform alert and review notification.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 600 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"] },
+        "read": { "type": "boolean" },
+        "caseId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "title", "message", "severity", "read", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only audit trail entry.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorRole": { "type": "string", "maxLength": 60 },
+        "action": { "type": "string", "maxLength": 120 },
+        "resourceType": { "type": "string", "maxLength": 80 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "actorRole", "action", "resourceType", "resourceId", "details", "createdAt"]
+    },
+    "IntelligenceRule": {
+      "title": "IntelligenceRule",
+      "description": "Configurable risk weights, thresholds, and monitoring parameters.",
+      "type": "object",
+      "properties": {
+        "ruleKey": { "type": "string", "maxLength": 80 },
+        "label": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "enum": ["weight", "threshold", "detection", "monitoring"] },
+        "value": { "type": "number" },
+        "description": { "type": "string", "maxLength": 400 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ruleKey", "label", "category", "value", "updatedByUid", "updatedByName", "updatedAt"]
+    },
+    "TimelineEvent": {
+      "title": "TimelineEvent",
+      "description": "Chronological investigation case event.",
+      "type": "object",
+      "properties": {
+        "caseId": { "type": "string", "maxLength": 128 },
+        "eventType": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 200 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caseId", "eventType", "title", "details", "actorName", "actorUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "UserProfile" }, "description": "User profiles and theme/language preferences." },
+    "/admins/{uid}": { "schema": { "$ref": "AdminMarker" }, "description": "Administrator privilege markers." },
+    "/cases/{caseId}": { "schema": { "$ref": "InvestigationCase" }, "description": "Investigation cases." },
+    "/complaints/{complaintId}": { "schema": { "$ref": "Complaint" }, "description": "NCRP complaints." },
+    "/indicators/{indicatorId}": { "schema": { "$ref": "Indicator" }, "description": "Extracted indicators." },
+    "/riskAssessments/{assessmentId}": { "schema": { "$ref": "RiskAssessment" }, "description": "Explainable risk assessments." },
+    "/domainAnalyses/{analysisId}": { "schema": { "$ref": "DomainAnalysis" }, "description": "Passive domain intelligence analyses." },
+    "/paymentAnalyses/{analysisId}": { "schema": { "$ref": "PaymentAnalysis" }, "description": "Payment risk assessments." },
+    "/evidence/{evidenceId}": { "schema": { "$ref": "EvidenceItem" }, "description": "Evidence integrity metadata and SHA-256 hashes." },
+    "/verifications/{verificationId}": { "schema": { "$ref": "VerificationDecision" }, "description": "Human verification decisions." },
+    "/notices/{noticeId}": { "schema": { "$ref": "DraftNotice" }, "description": "Draft legal and operational notices." },
+    "/monitoringTargets/{targetId}": { "schema": { "$ref": "MonitoringTarget" }, "description": "Domain monitoring targets." },
+    "/reports/{reportId}": { "schema": { "$ref": "ReportRecord" }, "description": "Generated report history." },
+    "/notifications/{notificationId}": { "schema": { "$ref": "NotificationItem" }, "description": "User alerts and notifications." },
+    "/auditLogs/{logId}": { "schema": { "$ref": "AuditLog" }, "description": "Append-only audit logs." },
+    "/intelligenceRules/{ruleId}": { "schema": { "$ref": "IntelligenceRule" }, "description": "Configurable intelligence rules." },
+    "/timelineEvents/{eventId}": { "schema": { "$ref": "TimelineEvent" }, "description": "Case chronological timeline events." }
+  }
+}

@@ -1,0 +1,632 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isValidReqStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidRiskLevel(val) {
+      return val in ['low', 'medium', 'high', 'critical'];
+    }
+
+    function isValidCaseStatus(val) {
+      return val in [
+        'open',
+        'pending_verification',
+        'under_review',
+        'verified',
+        'rejected',
+        'further_examination',
+        'benign',
+        'closed'
+      ];
+    }
+
+    function isValidRole(val) {
+      return val in ['admin', 'senior_officer', 'patrolling_officer', 'analyst', 'reviewer'];
+    }
+
+    function isBoundedStrList(val, maxItems) {
+      return val is list && val.size() <= maxItems && (val.size() == 0 || val[0] is string);
+    }
+
+    // Bootstrapped admin email (strictly verified) or /admins/{uid} marker
+    function isAdmin() {
+      return isEmailVerified() && (
+        request.auth.token.email == 'aarthijanakijagadeesan@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function userDocExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function hasRole(allowedRoles) {
+      return isAdmin() || (isEmailVerified() && userDocExists() && userRole() in allowedRoles);
+    }
+
+    function isAuthorizedStaff() {
+      return hasRole(['admin', 'senior_officer', 'patrolling_officer', 'analyst', 'reviewer']);
+    }
+
+    function canReview() {
+      return hasRole(['admin', 'senior_officer', 'reviewer']);
+    }
+
+    function canApproveNotice() {
+      return hasRole(['admin', 'senior_officer']);
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'theme', 'language', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'department', 'theme', 'language', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidReqStr(data.email, 3, 200)
+        && isValidReqStr(data.displayName, 1, 120)
+        && isValidRole(data.role)
+        && (!('department' in data) || isValidStr(data.department, 120))
+        && data.theme in ['light', 'dark']
+        && data.language in ['en', 'ta']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedAt'])
+        && isValidId(data.uid)
+        && isValidReqStr(data.email, 3, 200)
+        && data.grantedAt is timestamp;
+    }
+
+    function isValidCase(data) {
+      return data.keys().hasAll([
+          'caseCode', 'title', 'category', 'district', 'riskLevel', 'riskScore',
+          'status', 'description', 'createdByUid', 'isSampleData',
+          'indicatorCount', 'evidenceCount', 'detectionDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'caseCode', 'title', 'category', 'district', 'riskLevel', 'riskScore',
+          'status', 'description', 'assignedToUid', 'assignedToName',
+          'createdByUid', 'isSampleData', 'indicatorCount', 'evidenceCount',
+          'detectionDate', 'createdAt', 'updatedAt'
+        ])
+        && isValidReqStr(data.caseCode, 2, 64)
+        && isValidReqStr(data.title, 2, 240)
+        && isValidReqStr(data.category, 2, 100)
+        && isValidReqStr(data.district, 2, 80)
+        && isValidRiskLevel(data.riskLevel)
+        && data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100
+        && isValidCaseStatus(data.status)
+        && isValidStr(data.description, 4000)
+        && (!('assignedToUid' in data) || isValidStr(data.assignedToUid, 128))
+        && (!('assignedToName' in data) || isValidStr(data.assignedToName, 120))
+        && isValidId(data.createdByUid)
+        && data.isSampleData is bool
+        && data.indicatorCount is number && data.indicatorCount >= 0 && data.indicatorCount <= 100000
+        && data.evidenceCount is number && data.evidenceCount >= 0 && data.evidenceCount <= 100000
+        && isValidReqStr(data.detectionDate, 4, 40)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComplaint(data) {
+      return data.keys().hasAll(['caseId', 'acknowledgementNo', 'category', 'district', 'description', 'isSampleData', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['caseId', 'acknowledgementNo', 'category', 'district', 'description', 'additionalInfo', 'suspectDetails', 'amountLost', 'complaintDate', 'sourceFile', 'isSampleData', 'createdByUid', 'createdAt'])
+        && isValidId(data.caseId)
+        && isValidReqStr(data.acknowledgementNo, 2, 80)
+        && isValidReqStr(data.category, 2, 100)
+        && isValidReqStr(data.district, 2, 80)
+        && isValidStr(data.description, 8000)
+        && (!('additionalInfo' in data) || isValidStr(data.additionalInfo, 4000))
+        && (!('suspectDetails' in data) || isValidStr(data.suspectDetails, 2000))
+        && (!('amountLost' in data) || (data.amountLost is number && data.amountLost >= 0))
+        && (!('complaintDate' in data) || isValidStr(data.complaintDate, 40))
+        && (!('sourceFile' in data) || isValidStr(data.sourceFile, 200))
+        && data.isSampleData is bool
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidIndicator(data) {
+      return data.keys().hasAll(['caseId', 'type', 'value', 'normalizedValue', 'riskScore', 'riskLevel', 'occurrences', 'sourceField', 'isSampleData', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['caseId', 'complaintId', 'type', 'value', 'normalizedValue', 'riskScore', 'riskLevel', 'occurrences', 'sourceField', 'isSampleData', 'createdByUid', 'createdAt'])
+        && isValidId(data.caseId)
+        && (!('complaintId' in data) || isValidStr(data.complaintId, 128))
+        && data.type in ['url', 'domain', 'ip', 'phone', 'email', 'upi', 'payment_link', 'whatsapp', 'telegram', 'social']
+        && isValidReqStr(data.value, 1, 1000)
+        && isValidReqStr(data.normalizedValue, 1, 1000)
+        && data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100
+        && isValidRiskLevel(data.riskLevel)
+        && data.occurrences is number && data.occurrences >= 1 && data.occurrences <= 100000
+        && isValidReqStr(data.sourceField, 1, 80)
+        && data.isSampleData is bool
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRiskAssessment(data) {
+      return data.keys().hasAll(['caseId', 'riskScore', 'riskLevel', 'confidence', 'redFlags', 'explanation', 'aiAssisted', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['caseId', 'indicatorValue', 'riskScore', 'riskLevel', 'confidence', 'redFlags', 'evidenceRefs', 'explanation', 'aiAssisted', 'createdByUid', 'createdAt'])
+        && isValidId(data.caseId)
+        && (!('indicatorValue' in data) || isValidStr(data.indicatorValue, 500))
+        && data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100
+        && isValidRiskLevel(data.riskLevel)
+        && data.confidence is number && data.confidence >= 0 && data.confidence <= 100
+        && isBoundedStrList(data.redFlags, 20)
+        && (!('evidenceRefs' in data) || isBoundedStrList(data.evidenceRefs, 20))
+        && isValidStr(data.explanation, 4000)
+        && data.aiAssisted is bool
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDomainAnalysis(data) {
+      return data.keys().hasAll(['domain', 'resolvedIps', 'nameservers', 'suspiciousFlags', 'riskScore', 'riskLevel', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['domain', 'caseId', 'resolvedIps', 'nameservers', 'mxRecords', 'txtRecords', 'sslIssuer', 'sslValidFrom', 'sslValidTo', 'sslAuthorized', 'httpStatus', 'redirectUrl', 'similarityTarget', 'similarityScore', 'suspiciousFlags', 'riskScore', 'riskLevel', 'notes', 'createdByUid', 'createdAt'])
+        && isValidReqStr(data.domain, 3, 255)
+        && (!('caseId' in data) || isValidStr(data.caseId, 128))
+        && isBoundedStrList(data.resolvedIps, 10)
+        && isBoundedStrList(data.nameservers, 10)
+        && (!('mxRecords' in data) || isBoundedStrList(data.mxRecords, 10))
+        && (!('txtRecords' in data) || isBoundedStrList(data.txtRecords, 10))
+        && (!('sslIssuer' in data) || isValidStr(data.sslIssuer, 300))
+        && (!('sslValidFrom' in data) || isValidStr(data.sslValidFrom, 80))
+        && (!('sslValidTo' in data) || isValidStr(data.sslValidTo, 80))
+        && (!('sslAuthorized' in data) || data.sslAuthorized is bool)
+        && (!('httpStatus' in data) || data.httpStatus is number)
+        && (!('redirectUrl' in data) || isValidStr(data.redirectUrl, 1000))
+        && (!('similarityTarget' in data) || isValidStr(data.similarityTarget, 120))
+        && (!('similarityScore' in data) || (data.similarityScore is number && data.similarityScore >= 0 && data.similarityScore <= 100))
+        && isBoundedStrList(data.suspiciousFlags, 20)
+        && data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100
+        && isValidRiskLevel(data.riskLevel)
+        && (!('notes' in data) || isValidStr(data.notes, 2000))
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPaymentAnalysis(data) {
+      return data.keys().hasAll(['indicatorValue', 'paymentType', 'riskScore', 'riskLevel', 'redFlags', 'explanation', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['caseId', 'indicatorValue', 'paymentType', 'provider', 'riskScore', 'riskLevel', 'redFlags', 'explanation', 'createdByUid', 'createdAt'])
+        && (!('caseId' in data) || isValidStr(data.caseId, 128))
+        && isValidReqStr(data.indicatorValue, 1, 500)
+        && data.paymentType in ['UPI', 'UPI QR', 'Bank Transfer', 'IMPS', 'NEFT', 'RTGS', 'Card', 'Payment Gateway', 'Digital Wallet', 'Cryptocurrency', 'Gift Card', 'Payment Link']
+        && (!('provider' in data) || isValidStr(data.provider, 120))
+        && data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100
+        && isValidRiskLevel(data.riskLevel)
+        && isBoundedStrList(data.redFlags, 15)
+        && isValidStr(data.explanation, 2000)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEvidence(data) {
+      return data.keys().hasAll(['caseId', 'fileName', 'mimeType', 'fileSizeBytes', 'sha256Hash', 'verificationStatus', 'uploadedByUid', 'uploadedByName', 'createdAt'])
+        && data.keys().hasOnly(['caseId', 'fileName', 'mimeType', 'fileSizeBytes', 'sha256Hash', 'originalUrl', 'finalUrl', 'verificationStatus', 'notes', 'uploadedByUid', 'uploadedByName', 'createdAt'])
+        && isValidId(data.caseId)
+        && isValidReqStr(data.fileName, 1, 260)
+        && isValidReqStr(data.mimeType, 1, 120)
+        && data.fileSizeBytes is number && data.fileSizeBytes >= 0
+        && data.sha256Hash is string && data.sha256Hash.matches('^[a-f0-9]{64}$')
+        && (!('originalUrl' in data) || isValidStr(data.originalUrl, 1000))
+        && (!('finalUrl' in data) || isValidStr(data.finalUrl, 1000))
+        && data.verificationStatus in ['verified', 'pending', 'mismatch']
+        && (!('notes' in data) || isValidStr(data.notes, 2000))
+        && isValidId(data.uploadedByUid)
+        && isValidReqStr(data.uploadedByName, 1, 120)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVerification(data) {
+      return data.keys().hasAll(['caseId', 'decision', 'remarks', 'confirmedRedFlags', 'reviewerUid', 'reviewerName', 'reviewerRole', 'createdAt'])
+        && data.keys().hasOnly(['caseId', 'decision', 'previousClassification', 'newClassification', 'remarks', 'confirmedRedFlags', 'reviewerUid', 'reviewerName', 'reviewerRole', 'createdAt'])
+        && isValidId(data.caseId)
+        && data.decision in ['accepted', 'rejected', 'modified', 'further_examination', 'benign']
+        && (!('previousClassification' in data) || isValidStr(data.previousClassification, 100))
+        && (!('newClassification' in data) || isValidStr(data.newClassification, 100))
+        && isValidStr(data.remarks, 3000)
+        && isBoundedStrList(data.confirmedRedFlags, 20)
+        && isValidId(data.reviewerUid)
+        && isValidReqStr(data.reviewerName, 1, 120)
+        && isValidReqStr(data.reviewerRole, 1, 60)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotice(data) {
+      return data.keys().hasAll(['caseId', 'recipientType', 'recipientName', 'legalReference', 'subject', 'body', 'verifiedIndicators', 'status', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['caseId', 'recipientType', 'recipientName', 'legalReference', 'subject', 'body', 'verifiedIndicators', 'status', 'approvedByUid', 'approvedByName', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.caseId)
+        && data.recipientType in ['bank', 'psp', 'registrar', 'telecom']
+        && isValidReqStr(data.recipientName, 1, 200)
+        && isValidReqStr(data.legalReference, 1, 200)
+        && isValidReqStr(data.subject, 1, 300)
+        && isValidReqStr(data.body, 1, 16000)
+        && isBoundedStrList(data.verifiedIndicators, 50)
+        && data.status in ['draft', 'approved']
+        && (!('approvedByUid' in data) || isValidStr(data.approvedByUid, 128))
+        && (!('approvedByName' in data) || isValidStr(data.approvedByName, 120))
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonitoringTarget(data) {
+      return data.keys().hasAll(['domain', 'intervalMinutes', 'lastStatus', 'alertSeverity', 'active', 'createdByUid', 'updatedAt'])
+        && data.keys().hasOnly(['domain', 'caseId', 'intervalMinutes', 'lastStatus', 'lastDnsSummary', 'lastSslExpiry', 'lastHttpStatus', 'alertSeverity', 'alertMessage', 'active', 'lastCheckedAt', 'createdByUid', 'updatedAt'])
+        && isValidReqStr(data.domain, 3, 255)
+        && (!('caseId' in data) || isValidStr(data.caseId, 128))
+        && data.intervalMinutes is number && data.intervalMinutes >= 5 && data.intervalMinutes <= 10080
+        && isValidReqStr(data.lastStatus, 1, 80)
+        && (!('lastDnsSummary' in data) || isValidStr(data.lastDnsSummary, 500))
+        && (!('lastSslExpiry' in data) || isValidStr(data.lastSslExpiry, 80))
+        && (!('lastHttpStatus' in data) || data.lastHttpStatus is number)
+        && data.alertSeverity in ['none', 'low', 'medium', 'high', 'critical']
+        && (!('alertMessage' in data) || isValidStr(data.alertMessage, 500))
+        && data.active is bool
+        && (!('lastCheckedAt' in data) || isValidStr(data.lastCheckedAt, 60))
+        && isValidId(data.createdByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['caseId', 'title', 'format', 'generatedByUid', 'generatedByName', 'createdAt'])
+        && data.keys().hasOnly(['caseId', 'title', 'format', 'summary', 'generatedByUid', 'generatedByName', 'createdAt'])
+        && isValidId(data.caseId)
+        && isValidReqStr(data.title, 2, 240)
+        && data.format in ['pdf', 'docx']
+        && (!('summary' in data) || isValidStr(data.summary, 4000))
+        && isValidId(data.generatedByUid)
+        && isValidReqStr(data.generatedByName, 1, 120)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['recipientUid', 'title', 'message', 'severity', 'read', 'createdAt'])
+        && data.keys().hasOnly(['recipientUid', 'title', 'message', 'severity', 'read', 'caseId', 'createdAt'])
+        && isValidId(data.recipientUid)
+        && isValidReqStr(data.title, 1, 200)
+        && isValidReqStr(data.message, 1, 600)
+        && data.severity in ['info', 'warning', 'critical']
+        && data.read is bool
+        && (!('caseId' in data) || isValidStr(data.caseId, 128))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['actorUid', 'actorEmail', 'actorRole', 'action', 'resourceType', 'resourceId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['actorUid', 'actorEmail', 'actorRole', 'action', 'resourceType', 'resourceId', 'details', 'createdAt'])
+        && isValidId(data.actorUid)
+        && isValidReqStr(data.actorEmail, 1, 200)
+        && isValidReqStr(data.actorRole, 1, 60)
+        && isValidReqStr(data.action, 1, 120)
+        && isValidReqStr(data.resourceType, 1, 80)
+        && isValidReqStr(data.resourceId, 1, 128)
+        && isValidStr(data.details, 1000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidIntelligenceRule(data) {
+      return data.keys().hasAll(['ruleKey', 'label', 'category', 'value', 'updatedByUid', 'updatedByName', 'updatedAt'])
+        && data.keys().hasOnly(['ruleKey', 'label', 'category', 'value', 'description', 'updatedByUid', 'updatedByName', 'updatedAt'])
+        && isValidReqStr(data.ruleKey, 2, 80)
+        && isValidReqStr(data.label, 2, 140)
+        && data.category in ['weight', 'threshold', 'detection', 'monitoring']
+        && data.value is number && data.value >= 0 && data.value <= 10000
+        && (!('description' in data) || isValidStr(data.description, 400))
+        && isValidId(data.updatedByUid)
+        && isValidReqStr(data.updatedByName, 1, 120)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTimelineEvent(data) {
+      return data.keys().hasAll(['caseId', 'eventType', 'title', 'details', 'actorName', 'actorUid', 'createdAt'])
+        && data.keys().hasOnly(['caseId', 'eventType', 'title', 'details', 'actorName', 'actorUid', 'createdAt'])
+        && isValidId(data.caseId)
+        && isValidReqStr(data.eventType, 1, 60)
+        && isValidReqStr(data.title, 1, 200)
+        && isValidStr(data.details, 1000)
+        && isValidReqStr(data.actorName, 1, 120)
+        && isValidId(data.actorUid)
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Users (PII isolated: owner or admin only)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid)
+        && isSignedIn()
+        && request.auth.uid == uid
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().role == 'analyst' ||
+          (incoming().role == 'admin' && isEmailVerified() && request.auth.token.email == 'aarthijanakijagadeesan@gmail.com')
+        );
+      allow update: if isValidId(uid)
+        && isSignedIn()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'department', 'displayName', 'theme', 'language', 'updatedAt'])) ||
+          (request.auth.uid == uid && incoming().role == existing().role && incoming().email == existing().email && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'theme', 'language', 'updatedAt']))
+        );
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isValidId(uid) && isAdmin() && (request.method == 'delete' || isValidAdminMarker(incoming()));
+    }
+
+    match /cases/{caseId} {
+      allow get: if isValidId(caseId) && isSignedIn() && (existing().createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(caseId)
+        && isEmailVerified()
+        && isValidCase(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(caseId)
+        && isEmailVerified()
+        && isValidCase(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (canReview() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'riskLevel', 'riskScore', 'assignedToUid', 'assignedToName', 'updatedAt'])) ||
+          (isAuthorizedStaff() && existing().status != 'closed' && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'district', 'description', 'riskLevel', 'riskScore', 'indicatorCount', 'evidenceCount', 'assignedToUid', 'assignedToName', 'status', 'updatedAt']))
+        );
+      allow delete: if isValidId(caseId) && isAdmin();
+    }
+
+    match /complaints/{complaintId} {
+      allow get: if isValidId(complaintId) && isSignedIn() && (existing().createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(complaintId)
+        && isEmailVerified()
+        && isValidComplaint(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(complaintId)
+        && isAdmin()
+        && isValidComplaint(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(complaintId) && isAdmin();
+    }
+
+    match /indicators/{indicatorId} {
+      allow get: if isValidId(indicatorId) && isSignedIn() && (existing().createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(indicatorId)
+        && isEmailVerified()
+        && isValidIndicator(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(indicatorId)
+        && isEmailVerified()
+        && isValidIndicator(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || (isAuthorizedStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['occurrences', 'riskScore', 'riskLevel'])));
+      allow delete: if isValidId(indicatorId) && isAdmin();
+    }
+
+    match /riskAssessments/{assessmentId} {
+      allow get: if isValidId(assessmentId) && isSignedIn() && (existing().createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(assessmentId)
+        && isEmailVerified()
+        && isValidRiskAssessment(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(assessmentId) && isAdmin() && isValidRiskAssessment(incoming()) && incoming().createdByUid == existing().createdByUid;
+      allow delete: if isValidId(assessmentId) && isAdmin();
+    }
+
+    match /domainAnalyses/{analysisId} {
+      allow get: if isValidId(analysisId) && isSignedIn() && (existing().createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(analysisId)
+        && isEmailVerified()
+        && isValidDomainAnalysis(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(analysisId) && isAdmin() && isValidDomainAnalysis(incoming());
+      allow delete: if isValidId(analysisId) && isAdmin();
+    }
+
+    match /paymentAnalyses/{analysisId} {
+      allow get: if isValidId(analysisId) && isSignedIn() && (existing().createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(analysisId)
+        && isEmailVerified()
+        && isValidPaymentAnalysis(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(analysisId) && isAdmin() && isValidPaymentAnalysis(incoming());
+      allow delete: if isValidId(analysisId) && isAdmin();
+    }
+
+    match /evidence/{evidenceId} {
+      allow get: if isValidId(evidenceId) && isSignedIn() && (existing().uploadedByUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.uploadedByUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(evidenceId)
+        && isEmailVerified()
+        && isValidEvidence(incoming())
+        && incoming().uploadedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(evidenceId)
+        && isEmailVerified()
+        && isValidEvidence(incoming())
+        && incoming().uploadedByUid == existing().uploadedByUid
+        && incoming().sha256Hash == existing().sha256Hash
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || (canReview() && incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'notes'])));
+      allow delete: if isValidId(evidenceId) && isAdmin();
+    }
+
+    match /verifications/{verificationId} {
+      allow get: if isValidId(verificationId) && isSignedIn() && (existing().reviewerUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.reviewerUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(verificationId)
+        && isEmailVerified()
+        && canReview()
+        && isValidVerification(incoming())
+        && incoming().reviewerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /notices/{noticeId} {
+      allow get: if isValidId(noticeId) && isSignedIn() && (existing().createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(noticeId)
+        && isEmailVerified()
+        && isValidNotice(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().status == 'draft'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(noticeId)
+        && isEmailVerified()
+        && isValidNotice(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (canApproveNotice() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'approvedByUid', 'approvedByName', 'subject', 'body', 'recipientName', 'legalReference', 'verifiedIndicators', 'updatedAt'])) ||
+          (isAuthorizedStaff() && existing().status == 'draft' && incoming().status == 'draft' && incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'body', 'recipientName', 'recipientType', 'legalReference', 'verifiedIndicators', 'updatedAt']))
+        );
+      allow delete: if isValidId(noticeId) && isAdmin();
+    }
+
+    match /monitoringTargets/{targetId} {
+      allow get: if isValidId(targetId) && isSignedIn() && (existing().createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.createdByUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(targetId)
+        && isEmailVerified()
+        && isValidMonitoringTarget(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(targetId)
+        && isEmailVerified()
+        && isValidMonitoringTarget(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (isAuthorizedStaff() && incoming().diff(existing()).affectedKeys().hasOnly(['lastStatus', 'lastDnsSummary', 'lastSslExpiry', 'lastHttpStatus', 'alertSeverity', 'alertMessage', 'lastCheckedAt', 'active', 'intervalMinutes', 'updatedAt'])));
+      allow delete: if isValidId(targetId) && (isAdmin() || (isEmailVerified() && existing().createdByUid == request.auth.uid));
+    }
+
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (existing().generatedByUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.generatedByUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(reportId)
+        && isEmailVerified()
+        && isValidReport(incoming())
+        && incoming().generatedByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().recipientUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.recipientUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(notificationId)
+        && isEmailVerified()
+        && isValidNotification(incoming())
+        && (incoming().recipientUid == request.auth.uid || isAuthorizedStaff())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(notificationId)
+        && isSignedIn()
+        && existing().recipientUid == request.auth.uid
+        && isValidNotification(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && isSignedIn() && (existing().recipientUid == request.auth.uid || isAdmin());
+    }
+
+    // Tamper-resistant append-only audit trail
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isSignedIn() && (existing().actorUid == request.auth.uid || isAdmin() || hasRole(['senior_officer', 'reviewer']));
+      allow list: if isSignedIn() && (resource.data.actorUid == request.auth.uid || isAdmin() || hasRole(['senior_officer', 'reviewer']));
+      allow create: if isValidId(logId)
+        && isEmailVerified()
+        && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /intelligenceRules/{ruleId} {
+      allow get: if isValidId(ruleId) && isSignedIn() && isAuthorizedStaff();
+      allow list: if isSignedIn() && isAuthorizedStaff();
+      allow create, update: if isValidId(ruleId)
+        && isAdmin()
+        && isValidIntelligenceRule(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(ruleId) && isAdmin();
+    }
+
+    match /timelineEvents/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn() && (existing().actorUid == request.auth.uid || isAuthorizedStaff());
+      allow list: if isSignedIn() && (resource.data.actorUid == request.auth.uid || isAuthorizedStaff());
+      allow create: if isValidId(eventId)
+        && isEmailVerified()
+        && isValidTimelineEvent(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
